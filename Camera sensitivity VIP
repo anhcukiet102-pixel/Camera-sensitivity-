@@ -1,0 +1,247 @@
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
+
+local CameraSettings = {
+	BaseSensitivity = 0.5,
+	AimSensitivity = 0.2,
+	TouchSensitivity = 0.35,
+	Smoothness = 0.85,
+	InvertY = false,
+	IsAiming = false,
+	Enabled = true,
+	MenuOpen = true
+}
+
+local currentDelta = Vector2.zero
+local smoothedDelta = Vector2.zero
+local cameraPitch = 0
+local cameraYaw = 0
+
+local PITCH_LIMIT_MIN = math.rad(-80)
+local PITCH_LIMIT_MAX = math.rad(80)
+
+local function OnInputChanged(input: InputObject, gameProcessed: boolean)
+	if gameProcessed or not CameraSettings.Enabled then return end
+
+	local rawDelta = Vector2.zero
+	local currentMultiplier = 1
+
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		rawDelta = input.Delta
+		currentMultiplier = CameraSettings.IsAiming and CameraSettings.AimSensitivity or CameraSettings.BaseSensitivity
+	elseif input.UserInputType == Enum.UserInputType.Touch then
+		rawDelta = input.Delta
+		currentMultiplier = CameraSettings.TouchSensitivity
+	else
+		return
+	end
+
+	local finalX = rawDelta.X * currentMultiplier
+	local finalY = rawDelta.Y * currentMultiplier * (CameraSettings.InvertY and -1 or 1)
+	
+	currentDelta = Vector2.new(finalX, finalY)
+end
+
+local function OnInputBegan(input: InputObject, gameProcessed: boolean)
+	if gameProcessed then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		CameraSettings.IsAiming = true
+	end
+end
+
+local function OnInputEnded(input: InputObject, gameProcessed: boolean)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 then
+		CameraSettings.IsAiming = false
+	end
+end
+
+local function OnRenderStep(deltaTime: number)
+	if not CameraSettings.Enabled or Camera.CameraType ~= Enum.CameraType.Scriptable then
+		return
+	end
+
+	local alpha = 1 - math.pow(1 - CameraSettings.Smoothness, deltaTime * 60)
+	smoothedDelta = smoothedDelta:Lerp(currentDelta, math.clamp(alpha, 0, 1))
+	
+	currentDelta = currentDelta:Lerp(Vector2.zero, 0.5)
+
+	cameraYaw -= math.rad(smoothedDelta.X)
+	cameraPitch -= math.rad(smoothedDelta.Y)
+
+	cameraPitch = math.clamp(cameraPitch, PITCH_LIMIT_MIN, PITCH_LIMIT_MAX)
+
+	local rotationCFrame = CFrame.Angles(0, cameraYaw, 0) * CFrame.Angles(cameraPitch, 0, 0)
+	
+	local character = LocalPlayer.Character
+	if character and character:FindFirstChild("Head") then
+		local headPosition = character.Head.Position
+		local offset = Vector3.new(0, 0.5, 0)
+		
+		Camera.CFrame = CFrame.new(headPosition + offset) * rotationCFrame * CFrame.new(0, 0, 8.5)
+	end
+end
+
+local function BuildSensitivityUI()
+	local existing = PlayerGui:FindFirstChild("SensitivityConfigGui")
+	if existing then existing:Destroy() end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SensitivityConfigGui"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = PlayerGui
+
+	local toggleButton = Instance.new("TextButton")
+	toggleButton.Name = "ToggleButton"
+	toggleButton.Size = UDim2.new(0, 45, 0, 45)
+	toggleButton.Position = UDim2.new(0.02, 0, 0.22, 0)
+	toggleButton.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+	toggleButton.BorderSizePixel = 0
+	toggleButton.Font = Enum.Font.GothamBold
+	toggleButton.Text = "⚙️"
+	toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+	toggleButton.TextSize = 20
+	toggleButton.Parent = screenGui
+
+	local toggleCorner = Instance.new("UICorner")
+	toggleCorner.CornerRadius = UDim.new(0, 10)
+	toggleCorner.Parent = toggleButton
+
+	local toggleStroke = Instance.new("UIStroke")
+	toggleStroke.Color = Color3.fromRGB(70, 70, 90)
+	toggleStroke.Thickness = 1.5
+	toggleStroke.Parent = toggleButton
+
+	local mainFrame = Instance.new("Frame")
+	mainFrame.Name = "MainFrame"
+	mainFrame.Size = UDim2.new(0, 280, 0, 90)
+	mainFrame.Position = UDim2.new(0.02, 0, 0.3, 0)
+	mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	mainFrame.BorderSizePixel = 0
+	mainFrame.Visible = CameraSettings.MenuOpen
+	mainFrame.Parent = screenGui
+
+	local uiCorner = Instance.new("UICorner")
+	uiCorner.CornerRadius = UDim.new(0, 8)
+	uiCorner.Parent = mainFrame
+
+	local uiStroke = Instance.new("UIStroke")
+	uiStroke.Color = Color3.fromRGB(60, 60, 75)
+	uiStroke.Thickness = 1.5
+	uiStroke.Parent = mainFrame
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -20, 0, 25)
+	titleLabel.Position = UDim2.new(0, 10, 0, 8)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.TextColor3 = Color3.fromRGB(240, 240, 245)
+	titleLabel.TextSize = 13
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.Text = "Touch Sensitivity: " .. string.format("%.2f", CameraSettings.TouchSensitivity)
+	titleLabel.Parent = mainFrame
+
+	local sliderBackground = Instance.new("Frame")
+	sliderBackground.Name = "SliderBackground"
+	sliderBackground.Size = UDim2.new(1, -20, 0, 10)
+	sliderBackground.Position = UDim2.new(0, 10, 0, 45)
+	sliderBackground.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+	sliderBackground.BorderSizePixel = 0
+	sliderBackground.Parent = mainFrame
+
+	local sliderCorner = Instance.new("UICorner")
+	sliderCorner.CornerRadius = UDim.new(1, 0)
+	sliderCorner.Parent = sliderBackground
+
+	local sliderFill = Instance.new("Frame")
+	sliderFill.Name = "SliderFill"
+	sliderFill.Size = UDim2.new(CameraSettings.TouchSensitivity / 2.0, 0, 1, 0)
+	sliderFill.BackgroundColor3 = Color3.fromRGB(0, 160, 255)
+	sliderFill.BorderSizePixel = 0
+	sliderFill.Parent = sliderBackground
+
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = sliderFill
+
+	local sliderButton = Instance.new("TextButton")
+	sliderButton.Name = "SliderButton"
+	sliderButton.Size = UDim2.new(1, 0, 1, 0)
+	sliderButton.BackgroundTransparency = 1
+	sliderButton.Text = ""
+	sliderButton.Parent = sliderBackground
+
+	local dragging = false
+
+	local function ToggleMenuVisibility()
+		CameraSettings.MenuOpen = not CameraSettings.MenuOpen
+		mainFrame.Visible = CameraSettings.MenuOpen
+	end
+
+	toggleButton.MouseButton1Click:Connect(ToggleMenuVisibility)
+
+	local function UpdateSensitivity(input)
+		local posX = math.clamp(input.Position.X - sliderBackground.AbsolutePosition.X, 0, sliderBackground.AbsoluteSize.X)
+		local scale = posX / sliderBackground.AbsoluteSize.X
+		local newSensitivity = math.clamp(scale * 2.0, 0.05, 2.0)
+		
+		CameraSettings.TouchSensitivity = newSensitivity
+		sliderFill.Size = UDim2.new(scale, 0, 1, 0)
+		titleLabel.Text = "Touch Sensitivity: " .. string.format("%.2f", newSensitivity)
+	end
+
+	sliderButton.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			UpdateSensitivity(input)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			UpdateSensitivity(input)
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
+		if input.KeyCode == Enum.KeyCode.LeftControl then
+			ToggleMenuVisibility()
+		end
+	end)
+end
+
+local function InitializeCamera()
+	Camera.CameraType = Enum.CameraType.Scriptable
+	
+	local _, yaw, _ = Camera.CFrame:ToOrientation()
+	cameraYaw = yaw
+	cameraPitch = 0
+
+	UserInputService.InputChanged:Connect(OnInputChanged)
+	UserInputService.InputBegan:Connect(OnInputBegan)
+	UserInputService.InputEnded:Connect(OnInputEnded)
+	
+	RunService:BindToRenderStep("CustomSensitivityCameraPipeline", Enum.RenderPriority.Camera.Value + 1, OnRenderStep)
+	BuildSensitivityUI()
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(0.1)
+	InitializeCamera()
+end)
+
+if LocalPlayer.Character then
+	InitializeCamera()
+end
